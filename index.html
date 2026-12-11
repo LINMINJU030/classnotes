@@ -1113,6 +1113,7 @@ function loop(){cancelAnimationFrame(P.raf);const f=()=>{if(!P.playing)return;
 function tick(){updTime();syncPage();refreshFade();hlTrans()}
 function seek(t){t=Math.max(0,Math.min(durOf(),t));P.started=true;if(hasAudio())audio.currentTime=Math.max(0,t+recOff());else P.vt=t;P.lastPage=null;tick()}
 function jumpStroke(s){const go=()=>{seek(Math.max(0,s.t-2));startPlay()};if(s.rec!==P.rec){if(!recById(s.rec))return;selectRec(s.rec).then(go)}else go()}
+function syncPlayer(t){const d=durOf()||1;$('#pCur').textContent=fmt(t);$('#head').style.left=(Math.min(1,t/d)*100)+'%';if(!P.drag)$('#pRange').value=Math.round(Math.min(1,t/d)*1000)}
 function updTime(){const t=curT(),d=durOf();$('#pCur').textContent=fmt(t);$('#pDur').textContent=fmt(d);$('#head').style.left=(Math.min(1,t/d)*100)+'%';if(!P.drag)$('#pRange').value=Math.round(t/d*1000)}
 $('#pRange').addEventListener('input',e=>{P.drag=true;seek(e.target.value/1000*durOf())});
 $('#pRange').addEventListener('change',()=>P.drag=false);
@@ -1685,18 +1686,18 @@ async function replayRec(r){
   const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;
   const url=URL.createObjectURL(b),au=new Audio(url);const C=new (window.AudioContext||window.webkitAudioContext)();
   const src=C.createMediaElementSource(au),dst=C.createMediaStreamDestination();src.connect(dst);const an=C.createAnalyser();an.fftSize=512;src.connect(an);const pz=pauseTracker(an);
-  const tr=dst.stream.getAudioTracks()[0],off=r.off||0,out=[];let sr=null,err='';
+  const tr=dst.stream.getAudioTracks()[0],off=r.off||0,out=[],old=r.trans.slice();let sr=null,err='';
   WH.job=true;WH.stop=false;WH.pct=0;
   const finish=msg=>{if(!WH.job)return;WH.job=false;pz.stop=true;try{sr&&(sr.onend=null,sr.stop())}catch(e){}au.pause();try{tr.stop()}catch(e){}C.close();URL.revokeObjectURL(url);whPill('');
-    if(out.length){r.trans=out.slice();saveNote(n);if(note===n&&P.rec===r.id)renderTrans()}toast(msg+`，共 ${out.length} 句`)};
+    const upTo=au.ended?1e9:au.currentTime-off;if(out.length){r.trans=out.concat(old.filter(l=>l.t>upTo));saveNote(n);if(note===n&&P.rec===r.id)renderTrans()}else{r.trans=old}toast(msg+`，共 ${r.trans.length} 句`)};
   const go=()=>{if(!WH.job||WH.stop||au.ended)return;sr=new SRC();sr.lang='zh-TW';sr.continuous=true;sr.interimResults=true;
     sr.onresult=e=>{let it='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i],raw=x[0].transcript.trim();if(!raw)continue;if(!x.isFinal){it+=raw;continue}const t=pz.final(raw);
-      out.push({t:+Math.max(0,au.currentTime-Math.min(8,t.length*.25)-off).toFixed(1),text:t});r.trans=out.slice();if(note===n&&P.rec===r.id)renderTrans()}if(it)pz.interim(it)};
+      out.push({t:+Math.max(0,au.currentTime-Math.min(8,t.length*.25)-off).toFixed(1),text:t});{const u=au.currentTime-off;r.trans=out.concat(old.filter(l=>l.t>u))}if(note===n&&P.rec===r.id)renderTrans()}if(it)pz.interim(it)};
     sr.onerror=e=>{if(SRERR[e.error]){err=e.error;finish(`逐字稿停了：${SRERR[e.error]}〔${e.error}〕`)}};
     sr.onend=()=>{if(WH.job&&!WH.stop&&!au.ended)setTimeout(go,100)};
     try{sr.start(tr)}catch(e){finish('這個瀏覽器不能這樣產生逐字稿')}};
-  au.ontimeupdate=()=>{if(!au.duration||!isFinite(au.duration))return;WH.pct=Math.min(99,Math.round(au.currentTime/au.duration*100));
-    whPill(`產生逐字稿 ${WH.pct}%（約要錄音的長度，請保持頁面開著）`);if(WH.stop)finish('已停止')};
+  au.ontimeupdate=()=>{const D=isFinite(au.duration)&&au.duration>0?au.duration:(r.dur||0);const cur=au.currentTime;if(D)WH.pct=Math.min(99,Math.round(cur/D*100));if(note===n&&P.rec===r.id)syncPlayer(cur);
+    whPill(D?`產生逐字稿 ${WH.pct}%（約要 ${Math.ceil(D/60)} 分鐘，請保持頁面開著）`:`產生逐字稿中… ${fmt(cur)}（請保持頁面開著）`);if(WH.stop)finish('已停止')};
   au.onended=()=>setTimeout(()=>finish('逐字稿完成'),2500);
   au.onerror=()=>finish('讀不到這段錄音');
   try{await C.resume();await au.play();whPill('產生逐字稿 0%');go()}catch(e){finish('無法播放錄音（請再按一次）')}}
