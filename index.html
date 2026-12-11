@@ -1032,14 +1032,14 @@ function stopRec(){
       if(blob&&blob.size)await dbPut('blobs',blob,'aud:'+rec.id);else rec.audio=false;
       if(!rec.audio&&!rec.trans.length&&rec.events.length<2&&!n.pages.some(p=>p.strokes.some(s=>s.rec===rec.id))){toast('沒有錄到任何內容');res();return}
       n.recs.push(rec);saveNote(n);if(rec.timer&&note===n)setTimeout(()=>askAttach(rec),400);
-      if(APPMODE&&rec.audio&&!rec.trans.length&&note===n&&!ls.get('whCrash',false))setTimeout(()=>modal('要把這段錄音轉成逐字稿嗎？','會在平板上自動轉成文字（不上傳），每句都對應時間和頁面。轉換時可以繼續看筆記，但請讓這個頁面保持開著。',[['之後再說',0],['開始轉換',1,'pri']]).then(v=>{if(v)whisperRec(rec)}),500);
+      if(APPMODE&&rec.audio&&!rec.trans.length&&note===n&&(srTrackOK()||!ls.get('whCrash',false)))setTimeout(()=>modal('要把這段錄音轉成逐字稿嗎？',srTrackOK()?'錄音時沒有抓到即時逐字稿。可以現在補做：會把錄音靜音播放給 Google 語音辨識聽（需要網路，不用下載模型），大約要花跟錄音一樣長的時間，請讓頁面保持開著。':'會在這台裝置上轉成文字，每句都對應時間和頁面。請讓頁面保持開著。',[['之後再說',0],['開始轉換',1,'pri']]).then(v=>{if(v)autoTrans(rec)}),500);
       if(note===n){renderSel();await selectRec(rec.id)}
       if($('#aiAuto').checked&&SAMPLE){organize(n);toast('已儲存。AI 老師正在背景整理這堂課')}else toast(rec.audio?'錄音已儲存':'逐字稿與翻頁時間已儲存');res()};
     if(mr&&mr.state!=='inactive'){mr.onstop=()=>fin(new Blob(R.chunks,{type:mr.mimeType||'audio/webm'}));try{mr.requestData()}catch(e){}mr.stop()}else fin(null);
   });
 }
 $('#rStop').onclick=()=>stopRec();
-$('#rPause').onclick=()=>{if(!R.on)return;if(R.paused){R.paused=false;R.t0=performance.now();R.mr?.state==='paused'&&R.mr.resume();recEvent(curPage)}else{R.acc=elapsed();R.paused=true;R.mr?.state==='recording'&&R.mr.pause()}$('#rPause').textContent=R.paused?'繼續':'暫停';$('.rdot').style.animationPlayState=R.paused?'paused':'running'};
+$('#rPause').onclick=()=>{if(!R.on)return;if(R.paused){R.paused=false;R.t0=performance.now();R.mr?.state==='paused'&&R.mr.resume();recEvent(curPage);LSR.go&&setTimeout(LSR.go,50)}else{R.acc=elapsed();R.paused=true;R.mr?.state==='recording'&&R.mr.pause();const q=LSR.r;if(q){LSR.r=null;q.onend=null;try{q.stop()}catch(e){}}}$('#rPause').textContent=R.paused?'繼續':'暫停';$('.rdot').style.animationPlayState=R.paused?'paused':'running'};
 $('#rMark').onclick=()=>{if(!R.on)return;R.rec.events.push({t:+elapsed().toFixed(2),page:curPage});toast('已標記第 '+(curIndex()+1)+' 頁')};
 function showRecUI(on){$('#recbar').hidden=!on;$('#recBtn').classList.toggle('on',on);$('#recLbl').textContent=on?'停止':'錄音';$('#rPause').textContent='暫停';
   if(on){$('#player').hidden=true;clearInterval(R.tick);R.tick=setInterval(()=>{$('#rTime').textContent=fmt(elapsed());updRecInfo()},250)}else{clearInterval(R.tick);if(note&&note.recs.length)$('#player').hidden=false}
@@ -1063,9 +1063,9 @@ $('#pTx').onclick=()=>{const r=recById(P.rec);if(!r)return;
     ${r.trans.length?`<button class="mi" data-a="trtr">翻譯逐字稿（雙語字幕）${r.trTo?'：目前 '+esc(r.trTo):''}</button>`:''}
     <button class="mi" data-a="paste">貼上逐字稿（手機錄音 App 產生的文字）</button>
     ${r.trans.length?'<button class="mi" data-a="copy">複製逐字稿</button><button class="mi danger" data-a="clear">清除逐字稿</button>':''}
-    <p style="font-size:13px;color:var(--mute);padding:0 14px">${APPMODE?'錄音時會用瀏覽器內建的語音辨識（Google 的語音服務，需要網路）即時產生逐字稿。如果漏掉了，可以按「自動產生逐字稿」在平板上補做：速度較慢、準確度也比較低，第一次要下載約 80 MB 的模型。':'Claude 版無法直接把音檔轉成文字。「播放並聽寫」會用麥克風聽喇叭播出的聲音來轉寫，請在安靜的地方使用。要自動轉逐字稿，請用 App 版。'}</p>`,s=>s.onclick=async e=>{
+    <p style="font-size:13px;color:var(--mute);padding:0 14px">${APPMODE?'錄音時會用 Chrome 內建的語音辨識（Google 的語音服務，需要網路）即時產生逐字稿。如果漏掉了，按「自動產生逐字稿」會把錄音靜音播放給同一個語音辨識聽來補做，不用下載模型，大約要花跟錄音一樣長的時間。':'Claude 版無法直接把音檔轉成文字。「播放並聽寫」會用麥克風聽喇叭播出的聲音來轉寫，請在安靜的地方使用。要自動轉逐字稿，請用 App 版。'}</p>`,s=>s.onclick=async e=>{
     const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;closeSheet();
-    if(a==='whisper'){if(WH.job){WH.stop=true;toast('會在目前這段處理完後停止');return}whisperRec(r)}
+    if(a==='whisper'){if(WH.job){WH.stop=true;toast('正在停止…');return}autoTrans(r)}
     if(a==='listen'){TX.on?stopTx():startTx()}
     if(a==='trtr')translateTrans(r);
     if(a==='paste'){const v=await modal('貼上逐字稿','每行一句；行首可以有時間，例如「03:15 今天講牛頓第二定律」。沒有時間的行會沿用上一行的時間。',[['取消',false],['加入',true,'pri']],'',true);if(v){const l=parseTrans(v);r.trans.push(...l);r.trans.sort((a,b)=>a.t-b.t);save();renderTrans();toast(`已加入 ${l.length} 句`)}}
@@ -1624,14 +1624,45 @@ async function whisperRec(r){
 
 /* ---------- live transcription with the browser's speech service (App version) ---------- */
 const LSR={r:null,fail:false};
-function startLiveSR(){const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SRC||!ls.get('liveSR',true))return;LSR.fail=false;
-  const go=()=>{if(!R.on||LSR.fail)return;const r=new SRC();r.lang='zh-TW';r.continuous=true;r.interimResults=true;
+/* Chrome 135+ lets speech recognition listen to a given audio track instead of opening the mic itself */
+function srTrackOK(){const m=navigator.userAgent.match(/Chrome\/(\d+)/);return !!(window.SpeechRecognition||window.webkitSpeechRecognition)&&!!m&&+m[1]>=135}
+const SRERR={'audio-capture':'麥克風被別的功能佔用','not-allowed':'語音辨識被瀏覽器擋住了','service-not-allowed':'這個瀏覽器不提供語音辨識服務','network':'需要網路','language-not-supported':'不支援中文辨識'};
+function startLiveSR(){const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SRC||!ls.get('liveSR',true))return;LSR.fail=false;LSR.n=0;
+  const useTrack=srTrackOK()&&R.stream?.getAudioTracks()[0];
+  const go=()=>{if(!R.on||LSR.fail||LSR.r)return;if(R.paused)return;const r=new SRC();r.lang='zh-TW';r.continuous=true;r.interimResults=true;
     r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i],t=x[0].transcript.trim();if(!t)continue;
-      if(x.isFinal){R.rec.trans.push({t:+Math.max(0,elapsed()-Math.min(8,t.length*.25)).toFixed(1),text:t});$('#rLive').textContent=t}else $('#rLive').textContent=t}};
-    r.onerror=e=>{if(['audio-capture','not-allowed','service-not-allowed','network','language-not-supported'].includes(e.error)){LSR.fail=true;$('#rLive').textContent=e.error==='network'?'（即時逐字稿需要網路；錄音照常進行，下課後可再產生逐字稿）':'（這台裝置不能邊錄音邊即時轉文字；錄音照常進行，下課後可再產生逐字稿）'}};
-    r.onend=()=>{if(R.on&&!R.paused&&!LSR.fail)setTimeout(go,150)};
-    try{r.start();LSR.r=r;$('#rLive').textContent='即時逐字稿：開始講話就會出現在這裡'}catch(err){LSR.fail=true}};go()}
-function stopLiveSR(){const r=LSR.r;LSR.r=null;if(r){r.onend=null;try{r.stop()}catch(e){}}}
+      if(x.isFinal){R.rec.trans.push({t:+Math.max(0,elapsed()-Math.min(8,t.length*.25)).toFixed(1),text:t});LSR.n++;$('#rLive').textContent=t}else $('#rLive').textContent=t}};
+    r.onerror=e=>{if(SRERR[e.error]){LSR.fail=true;$('#rLive').textContent=`（即時逐字稿停了：${SRERR[e.error]}〔${e.error}〕。錄音照常進行，停止後可以再產生逐字稿）`}};
+    r.onend=()=>{if(LSR.r===r)LSR.r=null;if(R.on&&!R.paused&&!LSR.fail)setTimeout(go,150)};
+    try{if(useTrack){const tr=R.stream.getAudioTracks()[0];r.start(tr)}else r.start();LSR.r=r;if(!LSR.n)$('#rLive').textContent='即時逐字稿：開始講話就會出現在這裡'}
+    catch(err){if(useTrack){try{r.start();LSR.r=r;return}catch(e2){}}LSR.fail=true;$('#rLive').textContent='（這台裝置不能即時轉文字；錄音照常進行）'}};
+  LSR.go=go;go()}
+function stopLiveSR(){const r=LSR.r;LSR.r=null;LSR.go=null;if(r){r.onend=null;try{r.stop()}catch(e){}}}
+
+/* after class: play the recording silently into speech recognition (no model download) */
+async function replayRec(r){
+  if(WH.job){toast('已經在產生另一段逐字稿');return}const n=note;const b=await dbGet('blobs','aud:'+r.id);if(!b){toast('找不到這段錄音的音檔');return}
+  const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const url=URL.createObjectURL(b),au=new Audio(url);const C=new (window.AudioContext||window.webkitAudioContext)();
+  const src=C.createMediaElementSource(au),dst=C.createMediaStreamDestination();src.connect(dst);
+  const tr=dst.stream.getAudioTracks()[0],off=r.off||0,out=[];let sr=null,err='';
+  WH.job=true;WH.stop=false;WH.pct=0;
+  const finish=msg=>{if(!WH.job)return;WH.job=false;try{sr&&(sr.onend=null,sr.stop())}catch(e){}au.pause();try{tr.stop()}catch(e){}C.close();URL.revokeObjectURL(url);whPill('');
+    if(out.length){r.trans=out.slice();saveNote(n);if(note===n&&P.rec===r.id)renderTrans()}toast(msg+`，共 ${out.length} 句`)};
+  const go=()=>{if(!WH.job||WH.stop||au.ended)return;sr=new SRC();sr.lang='zh-TW';sr.continuous=true;sr.interimResults=false;
+    sr.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(!x.isFinal)continue;const t=x[0].transcript.trim();if(!t)continue;
+      out.push({t:+Math.max(0,au.currentTime-Math.min(8,t.length*.25)-off).toFixed(1),text:t});r.trans=out.slice();if(note===n&&P.rec===r.id)renderTrans()}};
+    sr.onerror=e=>{if(SRERR[e.error]){err=e.error;finish(`逐字稿停了：${SRERR[e.error]}〔${e.error}〕`)}};
+    sr.onend=()=>{if(WH.job&&!WH.stop&&!au.ended)setTimeout(go,100)};
+    try{sr.start(tr)}catch(e){finish('這個瀏覽器不能這樣產生逐字稿')}};
+  au.ontimeupdate=()=>{if(!au.duration||!isFinite(au.duration))return;WH.pct=Math.min(99,Math.round(au.currentTime/au.duration*100));
+    whPill(`產生逐字稿 ${WH.pct}%（約要錄音的長度，請保持頁面開著）`);if(WH.stop)finish('已停止')};
+  au.onended=()=>setTimeout(()=>finish('逐字稿完成'),2500);
+  au.onerror=()=>finish('讀不到這段錄音');
+  try{await C.resume();await au.play();whPill('產生逐字稿 0%');go()}catch(e){finish('無法播放錄音（請再按一次）')}}
+function autoTrans(r){if(srTrackOK())return replayRec(r);
+  const mobile=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);if(mobile){toast('請把 Chrome 更新到最新版，才能在平板上產生逐字稿');return}
+  return whisperRec(r)}
 
 /* ---------- version switch ---------- */
 function verGain(){return APPMODE?'Claude 版可以用：AI 老師整理、手寫轉文字、翻譯、朗讀、閃卡、心智圖。但不能錄音。':'App 版可以：直接錄音、錄音時即時逐字稿、離線打開。但沒有 AI 功能。'}
@@ -1653,7 +1684,7 @@ function versionSheet(){const app=APPMODE,url=app?CLAUDE_URL:APP_URL;
     <p class="hint" style="font-size:13px">兩個版本的筆記是分開存的。要搬過去：先在這邊文件庫按「備份」存成檔案，再到另一邊按「備份 → 從備份檔還原」。功能更新時兩邊會一起更新。</p>
     <div class="aibar">${note&&app?'<button class="btn" data-v="hand">帶著這本筆記過去（先存備份）</button>':''}<a class="btn pri" href="${url}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none" data-v="go">打開${app?' Claude 版':' App 版'}</a></div></div>`,s=>s.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;if(b.dataset.v==='go'){closeSheet();return}if(b.dataset.v==='hand'){closeSheet();handoff(note)}})}
 $('#verBtn').onclick=versionSheet;
-if(APPMODE&&ls.get('whRun',0)){ls.set('whRun',0);ls.set('whCrash',true);setTimeout(()=>modal('上次轉逐字稿時頁面當掉了','平板的記憶體不夠跑完整的語音模型。已經做了這些調整：\n・停止錄音時不會再自動問要不要轉換\n・改用比較輕量的模型（比較不會當，但準確度較低）\n\n最推薦的還是錄音時的即時逐字稿：錄音時看錄音列下方那一行有沒有出現文字。錄音檔都還在，沒有遺失。',[['知道了',0,'pri']]),800)}
+if(APPMODE&&ls.get('whRun',0)){ls.set('whRun',0);ls.set('whCrash',true);setTimeout(()=>modal('上次轉逐字稿時頁面當掉了',srTrackOK()?'原因是平板跑不動語音模型。現在已經改掉：不再下載任何模型，補做逐字稿時改成把錄音靜音播放給 Google 語音辨識聽（跟即時逐字稿同一個服務）。錄音檔都還在，可以到「逐字稿…」再按一次「自動產生逐字稿」。':'原因是平板跑不動語音模型。停止錄音時不會再自動問要不要轉換。建議把 Chrome 更新到最新版，就能改用 Google 語音辨識補做逐字稿。錄音檔都還在。',[['知道了',0,'pri']]),800)}
 $('#verBtn').innerHTML=APPMODE?'App 版 → Claude 版':'Claude 版 → App 版';$('#verBtn').title=APPMODE?'目前是 App 版，切換到 Claude 版（AI 功能）':'目前是 Claude 版，切換到 App 版（可錄音）';
 
 showHome();
