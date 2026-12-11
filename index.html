@@ -1635,21 +1635,23 @@ function stopLiveSR(){const r=LSR.r;LSR.r=null;if(r){r.onend=null;try{r.stop()}c
 function verGain(){return APPMODE?'Claude 版可以用：AI 老師整理、手寫轉文字、翻譯、朗讀、閃卡、心智圖。但不能錄音。':'App 版可以：直接錄音、錄音時即時逐字稿、離線打開。但沒有 AI 功能。'}
 function verItem(){return `<h4>版本</h4><button class="mi" data-a="ver" style="flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px"><span>目前是 <b>${APPMODE?'App 版':'Claude 版'}</b>　→　切換到 <b style="color:var(--acc,#f0602b)">${APPMODE?'Claude 版':'App 版'}</b></span><span style="font-size:13px;color:var(--mute);line-height:1.5">${verGain()}</span></button>`}
 function versionSheet(){const app=APPMODE,url=app?CLAUDE_URL:APP_URL;
-  const row=(k,a,c)=>`<tr><td style="padding:8px 6px;color:var(--mute);white-space:nowrap">${k}</td><td style="padding:8px 6px">${a}</td><td style="padding:8px 6px">${c}</td></tr>`;
+  const IC={y:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2f9e5b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px;flex:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',n:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#d64545" stroke-width="2.4" stroke-linecap="round" style="vertical-align:-4px;flex:none"><path d="M7 7l10 10M17 7L7 17"/></svg>',p:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c8902a" stroke-width="2.4" stroke-linecap="round" style="vertical-align:-4px;flex:none"><path d="M6 12h12"/></svg>'};
+  const c=(k,t)=>`<span style="display:inline-flex;gap:6px;align-items:flex-start">${IC[k]}${t?`<span>${t}</span>`:''}</span>`;
+    const row=(k,a,c)=>`<tr><td style="padding:8px 6px;color:var(--mute);white-space:nowrap">${k}</td><td style="padding:8px 6px">${a}</td><td style="padding:8px 6px">${c}</td></tr>`;
   sheet(`<h4>你現在在：${app?'App 版':'Claude 版'}</h4><div style="padding:0 12px">
     <table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;border-bottom:1px solid var(--line)"><th></th><th style="padding:6px">App 版</th><th style="padding:6px">Claude 版</th></tr></thead><tbody>
-    ${row('錄音','✅ 直接錄，邊錄邊寫','❌ 不能錄（只能同步計時或匯入錄音檔）')}
-    ${row('逐字稿','✅ 錄音時即時產生（需網路）','△ 只在支援聽寫的瀏覽器')}
-    ${row('回放聲音','✅','✅（匯入錄音檔後）')}
-    ${row('AI 老師・閃卡・心智圖','❌ 要交給 Claude 版','✅')}
-    ${row('手寫轉文字・翻譯・朗讀','❌','✅')}
-    ${row('寫字、PDF、板書、印章…','✅','✅')}
+    ${row('錄音',c('y','直接錄，邊錄邊寫'),c('n','不能錄（只能同步計時或匯入錄音檔）'))}
+    ${row('逐字稿',c('y','錄音時即時產生（需網路）'),c('p','只在支援聽寫的瀏覽器'))}
+    ${row('回放聲音',c('y'),c('y','匯入錄音檔後'))}
+    ${row('AI 老師・閃卡・心智圖',c('n','要交給 Claude 版'),c('y'))}
+    ${row('手寫轉文字・翻譯・朗讀',c('n'),c('y'))}
+    ${row('寫字、PDF、板書、印章…',c('y'),c('y'))}
     ${row('打開方式','主畫面圖示，離線也能開','要在 Claude 裡打開')}
     </tbody></table>
     <p class="hint" style="font-size:13px">兩個版本的筆記是分開存的。要搬過去：先在這邊文件庫按「備份」存成檔案，再到另一邊按「備份 → 從備份檔還原」。功能更新時兩邊會一起更新。</p>
     <div class="aibar">${note&&app?'<button class="btn" data-v="hand">帶著這本筆記過去（先存備份）</button>':''}<a class="btn pri" href="${url}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none" data-v="go">打開${app?' Claude 版':' App 版'}</a></div></div>`,s=>s.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;if(b.dataset.v==='go'){closeSheet();return}if(b.dataset.v==='hand'){closeSheet();handoff(note)}})}
 $('#verBtn').onclick=versionSheet;
-$('#verBtn').innerHTML=APPMODE?'目前：App 版 → 切到 Claude 版（AI）':'目前：Claude 版 → 切到 App 版（錄音）';
+$('#verBtn').innerHTML=APPMODE?'App 版 → Claude 版':'Claude 版 → App 版';$('#verBtn').title=APPMODE?'目前是 App 版，切換到 Claude 版（AI 功能）':'目前是 Claude 版，切換到 App 版（可錄音）';
 
 showHome();
 }
