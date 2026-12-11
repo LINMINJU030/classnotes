@@ -941,10 +941,10 @@ async function convertSel(){
 
 /* ---------- more menu ---------- */
 function tplThumbs(){return `<div class="tpl">${TPL.map(([k,l])=>`<button data-t="${k}"><canvas data-k="${k}" width="80" height="104"></canvas>${l}</button>`).join('')}</div>`}
-$('#moreBtn').onclick=()=>sheet(`<h4>在目前頁之後新增頁面</h4>${tplThumbs()}<button class="mi" data-t="canvas"><b>無限白板頁</b>　往右無限延伸，可以放大縮小</button>
+$('#moreBtn').onclick=()=>sheet(`${verItem()}<h4>在目前頁之後新增頁面</h4>${tplThumbs()}<button class="mi" data-t="canvas"><b>無限白板頁</b>　往右無限延伸，可以放大縮小</button>
   <button class="mi" data-a="pdf">匯入 PDF 到這本筆記</button><button class="mi" data-a="img">從相簿加入板書照片</button><button class="mi" data-a="aud">匯入錄音檔</button>
   <button class="mi" data-a="fonts">整本筆記的文字換字體</button>
-  <h4>頁面</h4><button class="mi" data-a="dup">複製目前頁</button><button class="mi" data-a="up">目前頁往前移</button><button class="mi" data-a="down">目前頁往後移</button><button class="mi" data-a="paper">紙張顏色…</button>${note.pages.some(p=>p.type==='pdf')?'<button class="mi" data-a="gap">每頁講義後面插入一頁空白筆記</button>':''}<button class="mi" data-a="ver">切換到另一個版本（App 版／Claude 版）</button><button class="mi" data-a="present">簡報模式（全螢幕＋雷射筆）</button><button class="mi" data-a="ptitle">為目前頁命名（大綱）</button><button class="mi" data-a="two">雙頁並排（寬螢幕）：${twoOn?'開':'關'}</button><button class="mi" data-a="ocr">AI 辨識整本手寫（讓手寫可以搜尋）</button><button class="mi" data-a="pr">觸控筆壓力感應：${prOn?'開':'關'}</button>
+  <h4>頁面</h4><button class="mi" data-a="dup">複製目前頁</button><button class="mi" data-a="up">目前頁往前移</button><button class="mi" data-a="down">目前頁往後移</button><button class="mi" data-a="paper">紙張顏色…</button>${note.pages.some(p=>p.type==='pdf')?'<button class="mi" data-a="gap">每頁講義後面插入一頁空白筆記</button>':''}<button class="mi" data-a="present">簡報模式（全螢幕＋雷射筆）</button><button class="mi" data-a="ptitle">為目前頁命名（大綱）</button><button class="mi" data-a="two">雙頁並排（寬螢幕）：${twoOn?'開':'關'}</button><button class="mi" data-a="ocr">AI 辨識整本手寫（讓手寫可以搜尋）</button><button class="mi" data-a="pr">觸控筆壓力感應：${prOn?'開':'關'}</button>
   <h4>其他</h4><button class="mi" data-a="tapes">膠帶：全部蓋上／全部掀開</button><button class="mi" data-a="focus">${FOC.end?'停止專注計時':'專注計時（番茄鐘 25 分鐘）'}</button><button class="mi" data-a="export">匯出…（PDF、整理筆記、逐字稿、錄音）</button>
   <button class="mi danger" data-a="delpage">刪除目前頁</button><button class="mi danger" data-a="delnote">刪除這本筆記本</button>`,s=>{s.querySelectorAll('canvas[data-k]').forEach(cv=>drawTpl(cv.getContext('2d'),cv.dataset.k,cv.width,cv.height));s.onclick=async e=>{
   const t=e.target.closest('[data-t]');if(t){closeSheet();insertPages([blankPage(t.dataset.t)]);if(t.dataset.t==='canvas')toast('無限白板：兩指左右滑動、捏合縮放，寫到右邊會自動延伸');return}
@@ -1632,6 +1632,8 @@ function startLiveSR(){const SRC=window.SpeechRecognition||window.webkitSpeechRe
 function stopLiveSR(){const r=LSR.r;LSR.r=null;if(r){r.onend=null;try{r.stop()}catch(e){}}}
 
 /* ---------- version switch ---------- */
+function verGain(){return APPMODE?'Claude 版可以用：AI 老師整理、手寫轉文字、翻譯、朗讀、閃卡、心智圖。但不能錄音。':'App 版可以：直接錄音、錄音時即時逐字稿、離線打開。但沒有 AI 功能。'}
+function verItem(){return `<h4>版本</h4><button class="mi" data-a="ver" style="flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px"><span>目前是 <b>${APPMODE?'App 版':'Claude 版'}</b>　→　切換到 <b style="color:var(--acc,#f0602b)">${APPMODE?'Claude 版':'App 版'}</b></span><span style="font-size:13px;color:var(--mute);line-height:1.5">${verGain()}</span></button>`}
 function versionSheet(){const app=APPMODE,url=app?CLAUDE_URL:APP_URL;
   const row=(k,a,c)=>`<tr><td style="padding:8px 6px;color:var(--mute);white-space:nowrap">${k}</td><td style="padding:8px 6px">${a}</td><td style="padding:8px 6px">${c}</td></tr>`;
   sheet(`<h4>你現在在：${app?'App 版':'Claude 版'}</h4><div style="padding:0 12px">
@@ -1647,7 +1649,7 @@ function versionSheet(){const app=APPMODE,url=app?CLAUDE_URL:APP_URL;
     <p class="hint" style="font-size:13px">兩個版本的筆記是分開存的。要搬過去：先在這邊文件庫按「備份」存成檔案，再到另一邊按「備份 → 從備份檔還原」。功能更新時兩邊會一起更新。</p>
     <div class="aibar">${note&&app?'<button class="btn" data-v="hand">帶著這本筆記過去（先存備份）</button>':''}<a class="btn pri" href="${url}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none" data-v="go">打開${app?' Claude 版':' App 版'}</a></div></div>`,s=>s.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;if(b.dataset.v==='go'){closeSheet();return}if(b.dataset.v==='hand'){closeSheet();handoff(note)}})}
 $('#verBtn').onclick=versionSheet;
-$('#verBtn').textContent=APPMODE?'切到 Claude 版（AI）':'切到 App 版（錄音）';
+$('#verBtn').innerHTML=APPMODE?'目前：App 版 → 切到 Claude 版（AI）':'目前：Claude 版 → 切到 App 版（錄音）';
 
 showHome();
 }
