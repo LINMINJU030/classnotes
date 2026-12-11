@@ -1004,7 +1004,7 @@ function startRec(opts={}){
     const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported?.(t))||'';
     const mr=new MediaRecorder(st,mime?{mimeType:mime}:undefined);mr.ondataavailable=e=>{if(e.data.size)R.chunks.push(e.data)};
     if(!R.on){st.getTracks().forEach(t=>t.stop());return}
-    R.stream=st;R.mr=mr;R.rec.audio=true;mr.start(1000);if(R.paused)mr.pause();startLevel(st);
+    R.stream=st;R.mr=mr;R.rec.audio=true;mr.start(1000);if(R.paused)mr.pause();startLevel(st);if(APPMODE)startLiveSR();
   })();
   if(opts.timer){$('#rLive').textContent='同步計時中：錄音 App 在錄聲音，這裡記下筆跡與翻頁的時間';return}
   Promise.allSettled([audioP,dp||Promise.reject()]).then(([a,d])=>{
@@ -1024,12 +1024,13 @@ function stopRec(){
   if(!R.on)return Promise.resolve();
   R.rec.dur=+elapsed().toFixed(2);R.on=false;showRecUI(false);
   if(DICT&&R.dict){try{DICT.stop()}catch(e){}}
-  const rec=R.rec,mr=R.mr,st=R.stream,n=note;R.mr=null;R.stream=null;stopLevel();
+  const rec=R.rec,mr=R.mr,st=R.stream,n=note;R.mr=null;R.stream=null;stopLevel();stopLiveSR();
   return new Promise(res=>{
     const fin=async(blob)=>{st&&st.getTracks().forEach(t=>t.stop());
       if(blob&&blob.size)await dbPut('blobs',blob,'aud:'+rec.id);else rec.audio=false;
       if(!rec.audio&&!rec.trans.length&&rec.events.length<2&&!n.pages.some(p=>p.strokes.some(s=>s.rec===rec.id))){toast('沒有錄到任何內容');res();return}
       n.recs.push(rec);saveNote(n);if(rec.timer&&note===n)setTimeout(()=>askAttach(rec),400);
+      if(APPMODE&&rec.audio&&!rec.trans.length&&note===n)setTimeout(()=>modal('要把這段錄音轉成逐字稿嗎？','會在平板上自動轉成文字（不上傳），每句都對應時間和頁面。轉換時可以繼續看筆記，但請讓這個頁面保持開著。',[['之後再說',0],['開始轉換',1,'pri']]).then(v=>{if(v)whisperRec(rec)}),500);
       if(note===n){renderSel();await selectRec(rec.id)}
       if($('#aiAuto').checked&&SAMPLE){organize(n);toast('已儲存。AI 老師正在背景整理這堂課')}else toast(rec.audio?'錄音已儲存':'逐字稿與翻頁時間已儲存');res()};
     if(mr&&mr.state!=='inactive'){mr.onstop=()=>fin(new Blob(R.chunks,{type:mr.mimeType||'audio/webm'}));try{mr.requestData()}catch(e){}mr.stop()}else fin(null);
@@ -1055,12 +1056,14 @@ $('#fAud').onchange=async()=>{
 function parseTrans(s){const out=[];let last=0;for(const line of s.split(/\n+/)){const m=line.match(/^\s*\[?((?:\d+:)?\d{1,2}:\d{2})\]?\s*[-–:：]?\s*(.*)$/);let t=last,text=line.trim();if(m){t=parseT(m[1]);text=m[2].trim()}if(text){out.push({t,text});last=t}}return out}
 $('#pTx').onclick=()=>{const r=recById(P.rec);if(!r)return;
   sheet(`<h4>「${esc(r.name)}」的逐字稿（${r.trans.length} 句）</h4>
+    ${APPMODE&&r.audio?`<button class="mi" data-a="whisper"><b>${WH.job?'正在產生逐字稿… '+WH.pct+'%（按這裡停止）':r.trans.length?'重新自動產生逐字稿':'自動產生逐字稿'}</b></button>`:''}
     ${DICT&&r.audio?`<button class="mi" data-a="listen">${TX.on?'停止聽寫':'播放並聽寫成逐字稿'}</button>`:''}
     ${r.trans.length?`<button class="mi" data-a="trtr">翻譯逐字稿（雙語字幕）${r.trTo?'：目前 '+esc(r.trTo):''}</button>`:''}
     <button class="mi" data-a="paste">貼上逐字稿（手機錄音 App 產生的文字）</button>
     ${r.trans.length?'<button class="mi" data-a="copy">複製逐字稿</button><button class="mi danger" data-a="clear">清除逐字稿</button>':''}
-    <p style="font-size:13px;color:var(--mute);padding:0 14px">這個頁面無法直接把音檔轉成文字。「播放並聽寫」會用麥克風聽喇叭播出的聲音來轉寫，請在安靜的地方使用；或用手機內建錄音 App 的轉寫功能，再把文字貼上。</p>`,s=>s.onclick=async e=>{
+    <p style="font-size:13px;color:var(--mute);padding:0 14px">${APPMODE?'錄音時會用瀏覽器內建的語音辨識（Google 的語音服務，需要網路）即時產生逐字稿。如果漏掉了，可以按「自動產生逐字稿」在平板上補做：速度較慢、準確度也比較低，第一次要下載約 80 MB 的模型。':'Claude 版無法直接把音檔轉成文字。「播放並聽寫」會用麥克風聽喇叭播出的聲音來轉寫，請在安靜的地方使用。要自動轉逐字稿，請用 App 版。'}</p>`,s=>s.onclick=async e=>{
     const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;closeSheet();
+    if(a==='whisper'){if(WH.job){WH.stop=true;toast('會在目前這段處理完後停止');return}whisperRec(r)}
     if(a==='listen'){TX.on?stopTx():startTx()}
     if(a==='trtr')translateTrans(r);
     if(a==='paste'){const v=await modal('貼上逐字稿','每行一句；行首可以有時間，例如「03:15 今天講牛頓第二定律」。沒有時間的行會沿用上一行的時間。',[['取消',false],['加入',true,'pri']],'',true);if(v){const l=parseTrans(v);r.trans.push(...l);r.trans.sort((a,b)=>a.t-b.t);save();renderTrans();toast(`已加入 ${l.length} 句`)}}
@@ -1588,6 +1591,44 @@ $('#erFind').onclick=async()=>{const n=note;if(!SAMPLE){aiUnavailable('找題目
   catch(e){if(e?.code!=='cancelled')toast('找題目失敗：'+errMsg(e))}finally{jobs.delete(key);if(note===n)erInfo()}};
 
 try{if(!window.claude&&location.protocol==='https:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+/* ---------- on-device transcription (App version) ---------- */
+const APPMODE=!window.claude;
+const WH={job:false,pct:0,stop:false,asr:null,cc:null};
+function whPill(t){let p=$('#whPill');if(!p){p=document.createElement('button');p.id='whPill';p.className='focus';p.style.bottom='calc(max(10px,env(safe-area-inset-bottom)) + 210px)';p.onclick=()=>$('#pTx').click();document.body.appendChild(p)}p.hidden=!t;p.textContent=t||''}
+async function loadAsr(){
+  if(WH.asr)return WH.asr;whPill('下載語音模型中…');
+  const T=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+  const gpu=!!navigator.gpu&&await navigator.gpu.requestAdapter().then(a=>!!a).catch(()=>false);
+  const files={};
+  WH.asr=await T.pipeline('automatic-speech-recognition','onnx-community/whisper-base',{device:gpu?'webgpu':'wasm',dtype:gpu?{encoder_model:'fp32',decoder_model_merged:'q4'}:'q8',
+    progress_callback:p=>{if(p.status==='progress'&&p.total){files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const k in files){a+=files[k][0];b+=files[k][1]}whPill(`下載語音模型 ${Math.round(a/b*100)}%（只有第一次）`)}}});
+  try{const O=await import('https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/+esm');WH.cc=(O.Converter||O.default.Converter)({from:'cn',to:'tw'})}catch(e){WH.cc=null}
+  return WH.asr}
+async function decode16k(blob){const buf=await blob.arrayBuffer();const C=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});try{const a=await C.decodeAudioData(buf);
+  if(a.numberOfChannels===1)return a.getChannelData(0).slice();const L=a.getChannelData(0),Rr=a.getChannelData(1),o=new Float32Array(L.length);for(let i=0;i<L.length;i++)o[i]=(L[i]+Rr[i])/2;return o}finally{C.close()}}
+async function whisperRec(r){
+  if(WH.job){toast('已經在轉換另一段錄音');return}const n=note;const b=await dbGet('blobs','aud:'+r.id);if(!b){toast('找不到這段錄音的音檔');return}
+  WH.job=true;WH.stop=false;WH.pct=0;
+  try{const asr=await loadAsr();whPill('準備音檔…');const pcm=await decode16k(b);const SR=16000,win=30*SR,total=Math.ceil(pcm.length/win),off=r.off||0,out=[];
+    for(let i=0;i<total&&!WH.stop;i++){const seg=pcm.subarray(i*win,Math.min(pcm.length,(i+1)*win));
+      const res=await asr(seg,{language:'chinese',task:'transcribe',return_timestamps:true});
+      for(const c of (res.chunks||[{timestamp:[0],text:res.text}])){let t=String(c.text||'').trim();if(!t)continue;if(WH.cc)t=WH.cc(t);const st=(c.timestamp?.[0]??0)+i*30-off;out.push({t:+Math.max(0,st).toFixed(1),text:t})}
+      WH.pct=Math.round((i+1)/total*100);whPill(`產生逐字稿 ${WH.pct}%`);r.trans=out.slice();if(note===n&&P.rec===r.id)renderTrans();saveNote(n)}
+    toast(WH.stop?`已停止，先保存 ${out.length} 句`:`逐字稿完成，共 ${out.length} 句`)}
+  catch(e){console.error(e);toast('逐字稿產生失敗：'+(e?.message||'請確認網路後再試'))}
+  finally{WH.job=false;whPill('')}}
+
+/* ---------- live transcription with the browser's speech service (App version) ---------- */
+const LSR={r:null,fail:false};
+function startLiveSR(){const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SRC||!ls.get('liveSR',true))return;LSR.fail=false;
+  const go=()=>{if(!R.on||LSR.fail)return;const r=new SRC();r.lang='zh-TW';r.continuous=true;r.interimResults=true;
+    r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i],t=x[0].transcript.trim();if(!t)continue;
+      if(x.isFinal){R.rec.trans.push({t:+Math.max(0,elapsed()-Math.min(8,t.length*.25)).toFixed(1),text:t});$('#rLive').textContent=t}else $('#rLive').textContent=t}};
+    r.onerror=e=>{if(['audio-capture','not-allowed','service-not-allowed','network','language-not-supported'].includes(e.error)){LSR.fail=true;$('#rLive').textContent=e.error==='network'?'（即時逐字稿需要網路；錄音照常進行，下課後可再產生逐字稿）':'（這台裝置不能邊錄音邊即時轉文字；錄音照常進行，下課後可再產生逐字稿）'}};
+    r.onend=()=>{if(R.on&&!R.paused&&!LSR.fail)setTimeout(go,150)};
+    try{r.start();LSR.r=r;$('#rLive').textContent='即時逐字稿：開始講話就會出現在這裡'}catch(err){LSR.fail=true}};go()}
+function stopLiveSR(){const r=LSR.r;LSR.r=null;if(r){r.onend=null;try{r.stop()}catch(e){}}}
+
 showHome();
 }
 </script>
