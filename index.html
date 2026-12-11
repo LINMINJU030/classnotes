@@ -1060,6 +1060,8 @@ $('#pTx').onclick=()=>{const r=recById(P.rec);if(!r)return;
   sheet(`<h4>「${esc(r.name)}」的逐字稿（${r.trans.length} 句）</h4>
     ${APPMODE&&r.audio?`<button class="mi" data-a="whisper"><b>${WH.job?'正在產生逐字稿… '+WH.pct+'%（按這裡停止）':r.trans.length?'重新自動產生逐字稿':'自動產生逐字稿'}</b></button>`:''}
     ${DICT&&r.audio?`<button class="mi" data-a="listen">${TX.on?'停止聽寫':'播放並聽寫成逐字稿'}</button>`:''}
+    ${r.trans.length?`<button class="mi" data-a="fix"><b>AI 校正逐字稿</b>　修同音錯字、加標點、數字寫成算式</button>`:''}
+    ${r.transRaw?`<button class="mi" data-a="raw">還原成原始逐字稿</button>`:''}
     ${r.trans.length?`<button class="mi" data-a="trtr">翻譯逐字稿（雙語字幕）${r.trTo?'：目前 '+esc(r.trTo):''}</button>`:''}
     <button class="mi" data-a="paste">貼上逐字稿（手機錄音 App 產生的文字）</button>
     ${r.trans.length?'<button class="mi" data-a="copy">複製逐字稿</button><button class="mi danger" data-a="clear">清除逐字稿</button>':''}
@@ -1068,6 +1070,8 @@ $('#pTx').onclick=()=>{const r=recById(P.rec);if(!r)return;
     if(a==='whisper'){if(WH.job){WH.stop=true;toast('正在停止…');return}autoTrans(r)}
     if(a==='listen'){TX.on?stopTx():startTx()}
     if(a==='trtr')translateTrans(r);
+    if(a==='fix')fixTrans(r);
+    if(a==='raw'&&r.transRaw){r.trans=r.transRaw.map(l=>({...l}));delete r.transRaw;save();renderTrans();toast('已還原成原始逐字稿')}
     if(a==='paste'){const v=await modal('貼上逐字稿','每行一句；行首可以有時間，例如「03:15 今天講牛頓第二定律」。沒有時間的行會沿用上一行的時間。',[['取消',false],['加入',true,'pri']],'',true);if(v){const l=parseTrans(v);r.trans.push(...l);r.trans.sort((a,b)=>a.t-b.t);save();renderTrans();toast(`已加入 ${l.length} 句`)}}
     if(a==='copy'){try{await navigator.clipboard.writeText(r.trans.map(l=>`[${fmt(l.t)}] ${l.text}`).join('\n'));toast('已複製')}catch(e){toast('無法複製')}}
     if(a==='clear'&&await confirmDel('清除逐字稿？','錄音本身會保留。')){r.trans=[];save();renderTrans()}
@@ -1499,6 +1503,30 @@ async function translateTrans(r){if(!SAMPLE){aiUnavailable('翻譯逐字稿');re
     const out=Array.isArray(res?.t)?res.t:[];if(r.trTo!==lang)r.trans.forEach(l=>delete l.tr);r.trTo=lang;todo.forEach((i,j)=>{if(out[j])r.trans[i].tr=String(out[j])});saveNote(n);if(note===n)renderTrans();
     const left=r.trans.filter(l=>!l.tr).length;toast(left?`已翻譯 ${todo.length} 句，還有 ${left} 句，再按一次繼續`:'逐字稿翻譯完成，播放時會顯示雙語字幕')}
   catch(e){if(e?.code!=='cancelled')toast('翻譯失敗：'+errMsg(e))}finally{jobs.delete(key)}}
+
+/* ---------- AI transcript correction ---------- */
+async function fixTrans(r){if(!SAMPLE){aiUnavailable('AI 校正逐字稿');return}
+  const n=note,key=n.id+':fix';if(jobs.has(key))return;const ctl=new AbortController();jobs.set(key,{ctl});
+  if(!r.transRaw)r.transRaw=r.trans.map(l=>({t:l.t,text:l.text}));
+  const ctx=[`筆記標題：${n.title||''}`,n.folder?`科目：${n.folder}`:'',n.ai?.doc?`這堂課的整理（參考用）：${String(typeof n.ai.doc==='string'?n.ai.doc:JSON.stringify(n.ai.doc)).slice(0,1500)}`:''].filter(Boolean).join('\n');
+  const B=100,total=Math.ceil(r.trans.length/B);let done=0;toast('AI 正在背景校正逐字稿…');
+  try{for(let k=0;k<total;k++){const idx=r.trans.map((l,i)=>i).slice(k*B,(k+1)*B);
+      const res=await SAMPLE.json(`下面是課堂錄音用語音辨識自動產生的中文逐字稿，每一項是一句。請逐句校正成通順的繁體中文（台灣用語）：
+1. 依上下文和科目修正同音或近音錯字（例如「交易」可能是「交集」）。
+2. 加上適當的標點符號。
+3. 講到的數字和算式改寫成阿拉伯數字與符號，例如「8加16加22等於46」寫成「8＋16＋22＝46」。
+4. 不要增加原本沒講的內容，不要摘要，不要合併或拆開句子。聽不出來的地方保留原文。
+輸出的陣列長度和順序必須和輸入完全相同。只回 JSON：{"t":["第1句","第2句",...]}
+
+${ctx}
+
+逐字稿：
+`+JSON.stringify(idx.map(i=>r.trans[i].text)),{signal:ctl.signal,cache:false});
+      const out=Array.isArray(res?.t)?res.t:[];if(out.length!==idx.length)throw {code:'bad',message:'AI 回傳的句數不對，請再試一次'};
+      idx.forEach((i,j)=>{const t=String(out[j]||'').trim();if(t)r.trans[i].text=t});done+=idx.length;saveNote(n);if(note===n)renderTrans();
+      if(total>1)toast(`已校正 ${done}／${r.trans.length} 句`)}
+    toast('逐字稿校正完成。不滿意可以在「逐字稿…」還原')}
+  catch(e){if(e?.code!=='cancelled')toast('校正失敗：'+(e?.message||errMsg(e)))}finally{jobs.delete(key)}}
 
 /* ---------- mind map ---------- */
 $('#mkMind').onclick=async()=>{const n=note;if(!SAMPLE){aiUnavailable('心智圖');return}const key=n.id+':mind';if(jobs.has(key))return;const ctl=new AbortController();jobs.set(key,{ctl});renderMind();
