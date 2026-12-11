@@ -76,6 +76,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <button id="impPdfHome" class="btn">匯入 PDF</button>
     <button id="bkBtn" class="btn">備份</button>
     <button id="verBtn" class="btn">切換版本</button>
+    <button id="impBtn" class="btn">匯入另一版的筆記</button>
     <button id="newNote" class="btn pri">新增筆記本</button>
   </div>
   <div class="tabs" id="tabs"><button class="tab on" data-f="all">全部</button><button class="tab" data-f="fav">最愛</button><button class="tab" data-f="rec">有錄音</button><button class="tab" data-f="ai">AI 整理過</button><button class="tab" data-f="pdf">PDF</button></div>
@@ -211,10 +212,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .opts{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;font-size:14px}
 .opts label{display:flex;align-items:center;gap:6px;min-height:36px}
 .opts input{width:18px;height:18px;accent-color:var(--acc)}
-.trans{max-height:min(26vh,220px);overflow-y:auto;margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+.trans{max-height:min(40vh,360px);overflow-y:auto;margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
 .tline{display:flex;gap:10px;width:100%;text-align:left;padding:6px 8px;border-radius:10px;font-size:15px}
 .tline time{flex:none;color:var(--acc);font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;padding-top:2px}
 .tline.on{background:var(--accs)}
+.tline span{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+.trans.full{max-height:none}
 .mini .tl,.mini .opts,.mini .trans{display:none}
 @media(max-width:420px){#player .row:first-child{gap:4px}.ptime{font-size:13px}}
 </style>
@@ -1146,10 +1149,10 @@ $('#pages').addEventListener('click',e=>{const c=e.target.closest('.chip');if(c)
   const zb=e.target.closest('[data-cz]');if(zb){const v=views.find(x=>x.el===zb.closest('.page'));if(v)setCz(v,v.cz+(zb.dataset.cz==='+'?.25:-.25));return}
   const b=e.target.closest('.bm');if(b){const p=pageById(b.closest('.page').dataset.id);p.bm=!p.bm;b.classList.toggle('on',p.bm);save();renderSide();toast(p.bm?'已加入書籤':'已移除書籤')}});
 function renderTrans(){const r=recById(P.rec),T=$('#trans');lastTL=-1;if(!r||!r.trans.length){T.hidden=true;T.innerHTML='';return}
-  T.hidden=false;T.innerHTML=r.trans.map((l,i)=>`<button class="tline" data-i="${i}"><time>${fmt(l.t)}</time><span>${esc(l.text)}${l.tr?`<small>${esc(l.tr)}</small>`:''}</span></button>`).join('')}
+  T.hidden=false;T.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;padding:0 8px 4px;font-size:13px;color:var(--mute)"><span>共 ${r.trans.length} 句</span><button class="btn" data-full style="height:30px;font-size:13px">${T.classList.contains('full')?'收合':'展開全部'}</button></div>`+r.trans.map((l,i)=>`<button class="tline" data-i="${i}"><time>${fmt(l.t)}</time><span>${esc(l.text)}${l.tr?`<small>${esc(l.tr)}</small>`:''}</span></button>`).join('')}
 let lastTL=-1;function hlTrans(){const r=recById(P.rec);if(!r||!r.trans.length)return;const t=curT();let k=-1;r.trans.forEach((l,i)=>{if(l.t<=t)k=i});if(k===lastTL)return;lastTL=k;showSub(r.trans[k]);
   document.querySelectorAll('.tline').forEach((b,i)=>b.classList.toggle('on',i===k));const on=$('.tline.on');if(on){const T=$('#trans');T.scrollTop=on.offsetTop-T.offsetTop-40}}
-$('#trans').onclick=e=>{const b=e.target.closest('.tline');if(!b)return;const r=recById(P.rec);seek(r.trans[+b.dataset.i].t);startPlay()};
+$('#trans').onclick=e=>{if(e.target.closest('[data-full]')){$('#trans').classList.toggle('full');renderTrans();return}const b=e.target.closest('.tline');if(!b)return;const r=recById(P.rec);seek(r.trans[+b.dataset.i].t);startPlay()};
 
 /* ---------- AI teacher ---------- */
 let SAMPLE=null,IMG_MAX=0;const jobs=new Map();let aiOpen=false,aiView='doc';
@@ -1158,8 +1161,10 @@ $('#aiAuto').checked=ls.get('aiAuto',true);$('#aiAuto').onchange=e=>ls.set('aiAu
 function errMsg(e){return ({not_granted:'你沒有允許這個頁面使用 Claude',sampling_disabled:'這個帳號無法使用 Claude',rate_limited:'使用量暫時達到上限，請稍後再試',refused:'AI 無法處理這段內容',prompt_too_large:'內容太多，請減少錄音或頁數',session_expired:'請重新登入 Claude',image_rejected:'有圖片無法讀取',empty_completion:'AI 沒有回覆，請再試一次',invalid_json:'AI 回覆格式有誤，請再試一次'})[e?.code]||'AI 老師暫時無法回應，請再試一次'}
 const CLAUDE_URL='https://claude.ai/artifact/Dpu4rTMSoFtrKiEc9S1oHL';
 function aiUnavailable(what){if(window.claude){modal('AI 暫時無法使用',`${what}需要 AI，請確認已允許這個頁面使用 Claude。`,[['知道了',0,'pri']]);return}
-  modal('交給 Claude 版的 AI 老師',`${what}需要 AI。按「交給 AI 整理」會把這本筆記（含錄音）存成一個檔案，並打開 Claude 版筆記本；在那邊的文件庫按「備份 → 從備份檔還原」選這個檔案，AI 老師就能接手。`,[['取消',0],['交給 AI 整理',1,'pri']]).then(v=>{if(v&&note)handoff(note)})}
-async function handoff(n){await backup([n]);setTimeout(()=>{location.href=CLAUDE_URL},1200)}
+  modal('交給 Claude 版的 AI 老師',`${what}需要 AI。按「交給 AI 整理」會把這本筆記（含錄音）存成一個檔案，並打開 Claude 版筆記本；在那邊的文件庫按「匯入另一版的筆記」選這個檔案，AI 老師就能接手。`,[['取消',0],['交給 AI 整理',1,'pri']]).then(v=>{if(v&&note)handoff(note)})}
+async function handoff(n){const to=APPMODE?'Claude 版':'App 版';await backup(n?[n]:notes,'送去'+to);
+  const v=await modal(`把筆記帶到${to}`,`1. 檔案「送去${to}…」已經存好了（在「下載」資料夾）。\n2. 打開${to}，按文件庫上方的「匯入另一版的筆記」，選這個檔案。\n\n同一本筆記會合併，不會蓋掉${to}那邊原本的 AI 整理或錄音。`,[['之後再說',0],[`打開${to}`,1,'pri']]);
+  if(v)window.open(APPMODE?CLAUDE_URL:APP_URL,'_blank','noopener')}
 function setAiOpen(on){aiOpen=on;$('#ai').hidden=!on;document.body.classList.toggle('ai-on',on);$('#aiBtn').classList.toggle('on',on);if(on&&note){note.ai.unread=false;renderAi();renderStudy()}setAiState(note)}
 $('#aiBtn').onclick=()=>setAiOpen(!aiOpen);$('#aiClose').onclick=()=>setAiOpen(false);
 document.querySelectorAll('.aitabs .tab').forEach(b=>b.onclick=()=>{aiView=b.dataset.v;document.querySelectorAll('.aitabs .tab').forEach(x=>x.classList.toggle('on',x===b));$('#aiDocV').hidden=aiView!=='doc';$('#aiChatV').hidden=$('#chatF').hidden=aiView!=='chat';$('#aiStudyV').hidden=aiView!=='study';$('#aiMindV').hidden=aiView!=='mind';if(aiView==='mind')renderMind();renderAi()});
@@ -1423,16 +1428,23 @@ $('#aiSpeak').onclick=()=>{if(!TTS)return;if(ttsOn){TTS.stop();return}const para
 
 /* ---------- backup & restore ---------- */
 const b64=blob=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]||'');f.readAsDataURL(blob)});
-async function backup(list){
+async function backup(list,prefix){
   toast('正在打包備份…');const parts=['{"app":"classnotes","v":1,"notes":',JSON.stringify(list),',"blobs":{'];let first=true;
   for(const n of list){const keys=[...new Set([...n.pages.filter(p=>p.pdfId).map(p=>'pdf:'+p.pdfId),...n.pages.filter(p=>p.imgId).map(p=>'img:'+p.imgId),...n.pages.flatMap(p=>(p.pics||[]).map(q=>'img:'+q.imgId)),...(n.ai?.probs||[]).filter(q=>q.img).map(q=>q.img),...n.recs.filter(r=>r.audio).map(r=>'aud:'+r.id)])];
     for(const k of keys){const v=await dbGet('blobs',k);if(!v)continue;const isAB=v instanceof ArrayBuffer;const bl=isAB?new Blob([v]):v;parts.push((first?'':',')+JSON.stringify(k)+':'+JSON.stringify({ab:isAB,type:bl.type||'',d:await b64(bl)}));first=false}}
-  parts.push('}}');const d=new Date();await saveFile(`課堂筆記備份 ${list.length===1?list[0].title.replace(/[^\p{L}\p{N} ._-]/gu,'')+' ':''}${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}.json`,new Blob(parts,{type:'application/json'}))}
+  parts.push('}}');const d=new Date();await saveFile(`${prefix||'課堂筆記備份'} ${list.length===1?list[0].title.replace(/[^\p{L}\p{N} ._-]/gu,'')+' ':''}${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}.json`,new Blob(parts,{type:'application/json'}))}
 $('#bkBtn').onclick=()=>sheet(`<h4>備份與還原</h4><button class="mi" data-a="all">備份全部筆記（含 PDF、板書、錄音）</button><button class="mi" data-a="res">從備份檔還原</button><p class="hint" style="font-size:13px;padding:0 14px">筆記只存在這個瀏覽器裡，清除瀏覽器資料就會消失。建議定期備份，換裝置時用「還原」搬過去。</p>`,s=>s.onclick=e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;closeSheet();if(a==='all'){if(!notes.length){toast('還沒有筆記');return}backup(notes)}else{$('#fBk').value='';$('#fBk').click()}});
 $('#fBk').onchange=async()=>{const f=$('#fBk').files[0];if(!f)return;let j;try{j=JSON.parse(await f.text())}catch(e){toast('這不是有效的備份檔');return}
   if(j?.app!=='classnotes'||!Array.isArray(j.notes)){toast('這不是課堂筆記本的備份檔');return}
   for(const [k,v] of Object.entries(j.blobs||{})){try{const bin=Uint8Array.from(atob(v.d),c=>c.charCodeAt(0));await dbPut('blobs',v.ab?bin.buffer:new Blob([bin],{type:v.type}),k)}catch(e){}}
-  for(const n of j.notes){if(n&&n.id&&Array.isArray(n.pages))await dbPut('notes',migrate(n))}toast(`已還原 ${j.notes.length} 本筆記`);showHome()};
+  let add=0,upd=0;for(const n of j.notes){if(!(n&&n.id&&Array.isArray(n.pages)))continue;const old=await dbGet('notes',n.id);if(old)upd++;else add++;await dbPut('notes',mergeNote(old&&migrate(old),migrate(n)))}
+  toast(upd?`已匯入：新增 ${add} 本、合併更新 ${upd} 本`:`已匯入 ${add} 本筆記`);showHome()};
+/* merge the same note coming from the other version: keep both sides' recordings, pages and AI results */
+function mergeNote(a,b){if(!a)return b;const nw=(b.updated||0)>=(a.updated||0)?b:a,od=nw===b?a:b,out={...nw};
+  const rm=new Map();od.recs.forEach(r=>rm.set(r.id,r));nw.recs.forEach(r=>{const o=rm.get(r.id);rm.set(r.id,!o?r:(r.trans.length>=o.trans.length?{...o,...r}:{...r,trans:o.trans,transRaw:o.transRaw}))});out.recs=[...rm.values()];
+  const pid=new Set(nw.pages.map(p=>p.id));out.pages=nw.pages.concat(od.pages.filter(p=>p.id&&!pid.has(p.id)));
+  out.ai={...(od.ai||{})};for(const [k,v] of Object.entries(nw.ai||{}))if(v!=null&&v!==''&&!(Array.isArray(v)&&!v.length))out.ai[k]=v;
+  out.updated=Math.max(a.updated||0,b.updated||0);return out}
 
 /* ---------- stamps & sticky notes ---------- */
 const STAMPS=[['重點','#e5383b'],['考試會考','#f0602b'],['不懂','#7b4fd6'],['回家複習','#1f6feb'],['✔ 懂了','#2a9d5c'],['★','#f2b705'],['問老師','#0f766e'],['公式','#343a40']];
@@ -1722,9 +1734,9 @@ function versionSheet(){const app=APPMODE,url=app?CLAUDE_URL:APP_URL;
     ${row('寫字、PDF、板書、印章…',c('y'),c('y'))}
     ${row('打開方式','主畫面圖示，離線也能開','要在 Claude 裡打開')}
     </tbody></table>
-    <p class="hint" style="font-size:13px">兩個版本的筆記是分開存的。要搬過去：先在這邊文件庫按「備份」存成檔案，再到另一邊按「備份 → 從備份檔還原」。功能更新時兩邊會一起更新。</p>
-    <div class="aibar">${note&&app?'<button class="btn" data-v="hand">帶著這本筆記過去（先存備份）</button>':''}<a class="btn pri" href="${url}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none" data-v="go">打開${app?' Claude 版':' App 版'}</a></div></div>`,s=>s.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;if(b.dataset.v==='go'){closeSheet();return}if(b.dataset.v==='hand'){closeSheet();handoff(note)}})}
-$('#verBtn').onclick=versionSheet;
+    <p class="hint" style="font-size:13px">兩個版本的筆記是分開存的，不會自動同步。按下面的按鈕會存一個檔案，到另一邊按「匯入另一版的筆記」選它；同一本筆記會合併，不會互相蓋掉。</p>
+    <div class="aibar"><button class="btn" data-v="hand">${note?'帶這本筆記過去':'帶全部筆記過去'}</button><a class="btn pri" href="${url}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none" data-v="go">打開${app?' Claude 版':' App 版'}</a></div></div>`,s=>s.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;if(b.dataset.v==='go'){closeSheet();return}if(b.dataset.v==='hand'){closeSheet();handoff(note||null)}})}
+$('#verBtn').onclick=versionSheet;$('#impBtn').onclick=()=>{$('#fBk').value='';$('#fBk').click()};
 if(APPMODE&&ls.get('whRun',0)){ls.set('whRun',0);ls.set('whCrash',true);setTimeout(()=>modal('上次轉逐字稿時頁面當掉了',srTrackOK()?'原因是平板跑不動語音模型。現在已經改掉：不再下載任何模型，補做逐字稿時改成把錄音靜音播放給 Google 語音辨識聽（跟即時逐字稿同一個服務）。錄音檔都還在，可以到「逐字稿…」再按一次「自動產生逐字稿」。':'原因是平板跑不動語音模型。停止錄音時不會再自動問要不要轉換。建議把 Chrome 更新到最新版，就能改用 Google 語音辨識補做逐字稿。錄音檔都還在。',[['知道了',0,'pri']]),800)}
 $('#verBtn').innerHTML=APPMODE?'App 版 → Claude 版':'Claude 版 → App 版';$('#verBtn').title=APPMODE?'目前是 App 版，切換到 Claude 版（AI 功能）':'目前是 Claude 版，切換到 App 版（可錄音）';
 
