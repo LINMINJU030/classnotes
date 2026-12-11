@@ -1513,7 +1513,7 @@ async function fixTrans(r){if(!SAMPLE){aiUnavailable('AI 校正逐字稿');retur
   try{for(let k=0;k<total;k++){const idx=r.trans.map((l,i)=>i).slice(k*B,(k+1)*B);
       const res=await SAMPLE.json(`下面是課堂錄音用語音辨識自動產生的中文逐字稿，每一項是一句。請逐句校正成通順的繁體中文（台灣用語）：
 1. 依上下文和科目修正同音或近音錯字（例如「交易」可能是「交集」）。
-2. 加上適當的標點符號。
+2. 加上適當的標點符號。句子裡的空格代表講者停頓的地方，可以當作加標點的參考，校正後把空格換成標點或拿掉。
 3. 講到的數字和算式改寫成阿拉伯數字與符號，例如「8加16加22等於46」寫成「8＋16＋22＝46」。
 4. 不要增加原本沒講的內容，不要摘要，不要合併或拆開句子。聽不出來的地方保留原文。
 輸出的陣列長度和順序必須和輸入完全相同。只回 JSON：{"t":["第1句","第2句",...]}
@@ -1655,31 +1655,43 @@ const LSR={r:null,fail:false};
 /* Chrome 135+ lets speech recognition listen to a given audio track instead of opening the mic itself */
 function srTrackOK(){const m=navigator.userAgent.match(/Chrome\/(\d+)/);return !!(window.SpeechRecognition||window.webkitSpeechRecognition)&&!!m&&+m[1]>=135}
 const SRERR={'audio-capture':'麥克風被別的功能佔用','not-allowed':'語音辨識被瀏覽器擋住了','service-not-allowed':'這個瀏覽器不提供語音辨識服務','network':'需要網路','language-not-supported':'不支援中文辨識'};
+/* mark pauses: silence in the audio (or a gap between partial results) becomes a space in the final sentence */
+function pauseTracker(an){const buf=new Uint8Array(an.fftSize),P={cur:'',marks:[],lastT:0,qs:0,done:false,stop:false,floor:20};
+  const tick=()=>{if(P.stop)return;an.getByteTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v-128));const now=performance.now();
+    P.floor=m<P.floor?m:P.floor+(m-P.floor)*.002;const q=m<Math.max(5,P.floor*1.8+2);
+    if(q){if(!P.qs)P.qs=now;else if(!P.done&&now-P.qs>350){P.done=true;P.mark()}}else{P.qs=0;P.done=false}setTimeout(tick,50)};
+  P.mark=()=>{const c=P.cur;if(c&&!P.marks.includes(c))P.marks.push(c)};
+  P.interim=t=>{const now=performance.now();if(P.lastT&&now-P.lastT>800&&t.length>P.cur.length)P.mark();P.cur=t;P.lastT=now};
+  P.final=t=>{let o=t;const idx=[...new Set(P.marks.filter(p=>p.length<t.length&&t.startsWith(p)).map(p=>p.length))].sort((a,b)=>b-a);
+    for(const i of idx)if(o[i-1]!==' '&&o[i]!==' ')o=o.slice(0,i)+' '+o.slice(i);P.marks=[];P.cur='';P.lastT=0;return o};
+  tick();return P}
 function startLiveSR(){const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SRC||!ls.get('liveSR',true))return;LSR.fail=false;LSR.n=0;
+  try{const C=new (window.AudioContext||window.webkitAudioContext)(),an=C.createAnalyser();an.fftSize=512;C.createMediaStreamSource(R.stream).connect(an);LSR.ctx=C;LSR.pz=pauseTracker(an)}catch(e){LSR.pz=null}
   const useTrack=srTrackOK()&&R.stream?.getAudioTracks()[0];
   const go=()=>{if(!R.on||LSR.fail||LSR.r)return;if(R.paused)return;const r=new SRC();r.lang='zh-TW';r.continuous=true;r.interimResults=true;
-    r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i],t=x[0].transcript.trim();if(!t)continue;
-      if(x.isFinal){R.rec.trans.push({t:+Math.max(0,elapsed()-Math.min(8,t.length*.25)).toFixed(1),text:t});LSR.n++;$('#rLive').textContent=t}else $('#rLive').textContent=t}};
+    r.onresult=e=>{let it='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i],raw=x[0].transcript.trim();if(!raw)continue;
+      if(x.isFinal){const t=LSR.pz?LSR.pz.final(raw):raw;R.rec.trans.push({t:+Math.max(0,elapsed()-Math.min(8,t.length*.25)).toFixed(1),text:t});LSR.n++;$('#rLive').textContent=t}else it+=raw}
+      if(it){LSR.pz?.interim(it);$('#rLive').textContent=it}};
     r.onerror=e=>{if(SRERR[e.error]){LSR.fail=true;$('#rLive').textContent=`（即時逐字稿停了：${SRERR[e.error]}〔${e.error}〕。錄音照常進行，停止後可以再產生逐字稿）`}};
     r.onend=()=>{if(LSR.r===r)LSR.r=null;if(R.on&&!R.paused&&!LSR.fail)setTimeout(go,150)};
     try{if(useTrack){const tr=R.stream.getAudioTracks()[0];r.start(tr)}else r.start();LSR.r=r;if(!LSR.n)$('#rLive').textContent='即時逐字稿：開始講話就會出現在這裡'}
     catch(err){if(useTrack){try{r.start();LSR.r=r;return}catch(e2){}}LSR.fail=true;$('#rLive').textContent='（這台裝置不能即時轉文字；錄音照常進行）'}};
   LSR.go=go;go()}
-function stopLiveSR(){const r=LSR.r;LSR.r=null;LSR.go=null;if(r){r.onend=null;try{r.stop()}catch(e){}}}
+function stopLiveSR(){const r=LSR.r;LSR.r=null;LSR.go=null;if(LSR.pz)LSR.pz.stop=true;LSR.pz=null;try{LSR.ctx&&LSR.ctx.close()}catch(e){}LSR.ctx=null;if(r){r.onend=null;try{r.stop()}catch(e){}}}
 
 /* after class: play the recording silently into speech recognition (no model download) */
 async function replayRec(r){
   if(WH.job){toast('已經在產生另一段逐字稿');return}const n=note;const b=await dbGet('blobs','aud:'+r.id);if(!b){toast('找不到這段錄音的音檔');return}
   const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;
   const url=URL.createObjectURL(b),au=new Audio(url);const C=new (window.AudioContext||window.webkitAudioContext)();
-  const src=C.createMediaElementSource(au),dst=C.createMediaStreamDestination();src.connect(dst);
+  const src=C.createMediaElementSource(au),dst=C.createMediaStreamDestination();src.connect(dst);const an=C.createAnalyser();an.fftSize=512;src.connect(an);const pz=pauseTracker(an);
   const tr=dst.stream.getAudioTracks()[0],off=r.off||0,out=[];let sr=null,err='';
   WH.job=true;WH.stop=false;WH.pct=0;
-  const finish=msg=>{if(!WH.job)return;WH.job=false;try{sr&&(sr.onend=null,sr.stop())}catch(e){}au.pause();try{tr.stop()}catch(e){}C.close();URL.revokeObjectURL(url);whPill('');
+  const finish=msg=>{if(!WH.job)return;WH.job=false;pz.stop=true;try{sr&&(sr.onend=null,sr.stop())}catch(e){}au.pause();try{tr.stop()}catch(e){}C.close();URL.revokeObjectURL(url);whPill('');
     if(out.length){r.trans=out.slice();saveNote(n);if(note===n&&P.rec===r.id)renderTrans()}toast(msg+`，共 ${out.length} 句`)};
-  const go=()=>{if(!WH.job||WH.stop||au.ended)return;sr=new SRC();sr.lang='zh-TW';sr.continuous=true;sr.interimResults=false;
-    sr.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(!x.isFinal)continue;const t=x[0].transcript.trim();if(!t)continue;
-      out.push({t:+Math.max(0,au.currentTime-Math.min(8,t.length*.25)-off).toFixed(1),text:t});r.trans=out.slice();if(note===n&&P.rec===r.id)renderTrans()}};
+  const go=()=>{if(!WH.job||WH.stop||au.ended)return;sr=new SRC();sr.lang='zh-TW';sr.continuous=true;sr.interimResults=true;
+    sr.onresult=e=>{let it='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i],raw=x[0].transcript.trim();if(!raw)continue;if(!x.isFinal){it+=raw;continue}const t=pz.final(raw);
+      out.push({t:+Math.max(0,au.currentTime-Math.min(8,t.length*.25)-off).toFixed(1),text:t});r.trans=out.slice();if(note===n&&P.rec===r.id)renderTrans()}if(it)pz.interim(it)};
     sr.onerror=e=>{if(SRERR[e.error]){err=e.error;finish(`逐字稿停了：${SRERR[e.error]}〔${e.error}〕`)}};
     sr.onend=()=>{if(WH.job&&!WH.stop&&!au.ended)setTimeout(go,100)};
     try{sr.start(tr)}catch(e){finish('這個瀏覽器不能這樣產生逐字稿')}};
