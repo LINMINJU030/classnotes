@@ -421,7 +421,7 @@ async function dbDel(store,key){(store==='notes'?mem.notes:mem.blobs).delete(key
 
 /* ---------- ui helpers ---------- */
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2800)}
-function modal(title,text,btns,input,multi){return new Promise(res=>{$('#mT').textContent=title;$('#mP').textContent=text||'';$('#mP').hidden=!text;const I=multi?$('#mTA'):$('#mI');$('#mI').hidden=true;$('#mTA').hidden=true;if(input!=null){I.hidden=false;I.value=input}const A=$('#mA');A.innerHTML='';btns.forEach(([lbl,val,cls])=>{const b=document.createElement('button');b.className='btn '+(cls||'');b.textContent=lbl;b.onclick=()=>{$('#modal').hidden=true;res(input!=null&&val?I.value.trim():val)};A.appendChild(b)});$('#modal').hidden=false;if(input!=null)setTimeout(()=>I.focus(),50)})}
+function modal(title,text,btns,input,multi){return new Promise(res=>{$('#mT').textContent=title;$('#mP').textContent=text||'';$('#mP').style.whiteSpace='pre-line';$('#mP').hidden=!text;const I=multi?$('#mTA'):$('#mI');$('#mI').hidden=true;$('#mTA').hidden=true;if(input!=null){I.hidden=false;I.value=input}const A=$('#mA');A.innerHTML='';btns.forEach(([lbl,val,cls])=>{const b=document.createElement('button');b.className='btn '+(cls||'');b.textContent=lbl;b.onclick=()=>{$('#modal').hidden=true;res(input!=null&&val?I.value.trim():val)};A.appendChild(b)});$('#modal').hidden=false;if(input!=null)setTimeout(()=>I.focus(),50)})}
 const confirmDel=(t,p)=>modal(t,p,[['取消',false],['刪除',true,'pri']]);
 function sheet(html,bind){$('#sheet').innerHTML=html;$('#sheetw').hidden=false;bind&&bind($('#sheet'))}
 $('#sheetw').addEventListener('click',e=>{if(e.target.id==='sheetw')closeSheet()});
@@ -1032,7 +1032,7 @@ function stopRec(){
       if(blob&&blob.size)await dbPut('blobs',blob,'aud:'+rec.id);else rec.audio=false;
       if(!rec.audio&&!rec.trans.length&&rec.events.length<2&&!n.pages.some(p=>p.strokes.some(s=>s.rec===rec.id))){toast('沒有錄到任何內容');res();return}
       n.recs.push(rec);saveNote(n);if(rec.timer&&note===n)setTimeout(()=>askAttach(rec),400);
-      if(APPMODE&&rec.audio&&!rec.trans.length&&note===n)setTimeout(()=>modal('要把這段錄音轉成逐字稿嗎？','會在平板上自動轉成文字（不上傳），每句都對應時間和頁面。轉換時可以繼續看筆記，但請讓這個頁面保持開著。',[['之後再說',0],['開始轉換',1,'pri']]).then(v=>{if(v)whisperRec(rec)}),500);
+      if(APPMODE&&rec.audio&&!rec.trans.length&&note===n&&!ls.get('whCrash',false))setTimeout(()=>modal('要把這段錄音轉成逐字稿嗎？','會在平板上自動轉成文字（不上傳），每句都對應時間和頁面。轉換時可以繼續看筆記，但請讓這個頁面保持開著。',[['之後再說',0],['開始轉換',1,'pri']]).then(v=>{if(v)whisperRec(rec)}),500);
       if(note===n){renderSel();await selectRec(rec.id)}
       if($('#aiAuto').checked&&SAMPLE){organize(n);toast('已儲存。AI 老師正在背景整理這堂課')}else toast(rec.audio?'錄音已儲存':'逐字稿與翻頁時間已儲存');res()};
     if(mr&&mr.state!=='inactive'){mr.onstop=()=>fin(new Blob(R.chunks,{type:mr.mimeType||'audio/webm'}));try{mr.requestData()}catch(e){}mr.stop()}else fin(null);
@@ -1600,17 +1600,19 @@ function whPill(t){let p=$('#whPill');if(!p){p=document.createElement('button');
 async function loadAsr(){
   if(WH.asr)return WH.asr;whPill('下載語音模型中…');
   const T=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
-  const gpu=!!navigator.gpu&&await navigator.gpu.requestAdapter().then(a=>!!a).catch(()=>false);
+  const mobile=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent);
+  const gpu=!mobile&&!!navigator.gpu&&await navigator.gpu.requestAdapter().then(a=>!!a).catch(()=>false);
   const files={};
-  WH.asr=await T.pipeline('automatic-speech-recognition','onnx-community/whisper-base',{device:gpu?'webgpu':'wasm',dtype:gpu?{encoder_model:'fp32',decoder_model_merged:'q4'}:'q8',
+  if(T.env?.backends?.onnx?.wasm)T.env.backends.onnx.wasm.numThreads=1;
+  WH.asr=await T.pipeline('automatic-speech-recognition',ls.get('whCrash',false)||mobile&&(navigator.deviceMemory||8)<=4?'onnx-community/whisper-tiny':'onnx-community/whisper-base',{device:gpu?'webgpu':'wasm',dtype:gpu?{encoder_model:'fp32',decoder_model_merged:'q4'}:'q8',
     progress_callback:p=>{if(p.status==='progress'&&p.total){files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const k in files){a+=files[k][0];b+=files[k][1]}whPill(`下載語音模型 ${Math.round(a/b*100)}%（只有第一次）`)}}});
   try{const O=await import('https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/+esm');WH.cc=(O.Converter||O.default.Converter)({from:'cn',to:'tw'})}catch(e){WH.cc=null}
   return WH.asr}
 async function decode16k(blob){const buf=await blob.arrayBuffer();const C=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});try{const a=await C.decodeAudioData(buf);
-  if(a.numberOfChannels===1)return a.getChannelData(0).slice();const L=a.getChannelData(0),Rr=a.getChannelData(1),o=new Float32Array(L.length);for(let i=0;i<L.length;i++)o[i]=(L[i]+Rr[i])/2;return o}finally{C.close()}}
+  if(a.numberOfChannels===1)return a.getChannelData(0);const L=a.getChannelData(0),Rr=a.getChannelData(1),o=new Float32Array(L.length);for(let i=0;i<L.length;i++)o[i]=(L[i]+Rr[i])/2;return o}finally{C.close()}}
 async function whisperRec(r){
   if(WH.job){toast('已經在轉換另一段錄音');return}const n=note;const b=await dbGet('blobs','aud:'+r.id);if(!b){toast('找不到這段錄音的音檔');return}
-  WH.job=true;WH.stop=false;WH.pct=0;
+  WH.job=true;WH.stop=false;WH.pct=0;ls.set('whRun',Date.now());
   try{const asr=await loadAsr();whPill('準備音檔…');const pcm=await decode16k(b);const SR=16000,win=30*SR,total=Math.ceil(pcm.length/win),off=r.off||0,out=[];
     for(let i=0;i<total&&!WH.stop;i++){const seg=pcm.subarray(i*win,Math.min(pcm.length,(i+1)*win));
       const res=await asr(seg,{language:'chinese',task:'transcribe',return_timestamps:true});
@@ -1618,7 +1620,7 @@ async function whisperRec(r){
       WH.pct=Math.round((i+1)/total*100);whPill(`產生逐字稿 ${WH.pct}%`);r.trans=out.slice();if(note===n&&P.rec===r.id)renderTrans();saveNote(n)}
     toast(WH.stop?`已停止，先保存 ${out.length} 句`:`逐字稿完成，共 ${out.length} 句`)}
   catch(e){console.error(e);toast('逐字稿產生失敗：'+(e?.message||'請確認網路後再試'))}
-  finally{WH.job=false;whPill('')}}
+  finally{WH.job=false;whPill('');ls.set('whRun',0)}}
 
 /* ---------- live transcription with the browser's speech service (App version) ---------- */
 const LSR={r:null,fail:false};
@@ -1651,6 +1653,7 @@ function versionSheet(){const app=APPMODE,url=app?CLAUDE_URL:APP_URL;
     <p class="hint" style="font-size:13px">兩個版本的筆記是分開存的。要搬過去：先在這邊文件庫按「備份」存成檔案，再到另一邊按「備份 → 從備份檔還原」。功能更新時兩邊會一起更新。</p>
     <div class="aibar">${note&&app?'<button class="btn" data-v="hand">帶著這本筆記過去（先存備份）</button>':''}<a class="btn pri" href="${url}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none" data-v="go">打開${app?' Claude 版':' App 版'}</a></div></div>`,s=>s.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;if(b.dataset.v==='go'){closeSheet();return}if(b.dataset.v==='hand'){closeSheet();handoff(note)}})}
 $('#verBtn').onclick=versionSheet;
+if(APPMODE&&ls.get('whRun',0)){ls.set('whRun',0);ls.set('whCrash',true);setTimeout(()=>modal('上次轉逐字稿時頁面當掉了','平板的記憶體不夠跑完整的語音模型。已經做了這些調整：\n・停止錄音時不會再自動問要不要轉換\n・改用比較輕量的模型（比較不會當，但準確度較低）\n\n最推薦的還是錄音時的即時逐字稿：錄音時看錄音列下方那一行有沒有出現文字。錄音檔都還在，沒有遺失。',[['知道了',0,'pri']]),800)}
 $('#verBtn').innerHTML=APPMODE?'App 版 → Claude 版':'Claude 版 → App 版';$('#verBtn').title=APPMODE?'目前是 App 版，切換到 Claude 版（AI 功能）':'目前是 Claude 版，切換到 App 版（可錄音）';
 
 showHome();
