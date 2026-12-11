@@ -1014,7 +1014,10 @@ function startRec(opts={}){
     else if(d.status==='rejected'&&DICT)$('#rLive').textContent='（這裡無法即時產生逐字稿，錄音會照常保存）';
   });
 }
-function micBlocked(){modal('這裡不能直接錄音',inFrame?'Claude 的網頁基於安全限制，不讓網頁使用麥克風。建議用「同步計時」：先打開平板的錄音 App 按下錄音，再按下面的「同步計時」。上課照常寫筆記、翻頁，這裡會記下每一筆的時間；下課後停止，把錄音檔匯入就能對齊播放。':'瀏覽器拒絕了麥克風權限，請在網址列旁的設定允許麥克風後再試一次，或改用「同步計時」搭配錄音 App。',[['關閉',0],['匯入錄音檔',1],['同步計時',2,'pri']]).then(v=>{if(v===1){$('#fAud').value='';$('#fAud').click()}if(v===2)startRec({timer:true})})}
+const APP_URL='https://linminju030.github.io/classnotes/';
+function micBlocked(){if(inFrame&&window.claude){modal('這裡是 Claude 版，不能錄音','Claude 裡的網頁一律不能使用麥克風。請改用 App 版：同一本筆記本，打開就能直接錄音、邊錄邊寫。筆記要搬過去，可在文件庫用「備份 → 還原」。',[['關閉',0],['同步計時',2]]).then(v=>{if(v===2)startRec({timer:true})});
+    const a=document.createElement('a');a.className='btn pri';a.href=APP_URL;a.target='_blank';a.rel='noopener';a.textContent='打開 App 版（可直接錄音）';a.style.cssText='display:inline-flex;align-items:center;text-decoration:none';a.onclick=()=>{$('#modal').hidden=true};$('#mA').appendChild(a);return}
+  modal('無法使用麥克風','瀏覽器拒絕了麥克風權限。請按網址列左邊的圖示 →「權限」→ 允許麥克風，再按一次錄音。',[['知道了',0,'pri']])}
 let attachTo=null;
 function askAttach(r){modal('匯入剛才的錄音檔','把錄音 App 錄好的檔案匯入，就會和這段筆記的時間對齊。也可以之後在播放器的「…」再匯入。',[['稍後',0],['選擇錄音檔',1,'pri']]).then(v=>{if(v){attachTo=r.id;$('#fAud').value='';$('#fAud').click()}})}
 function stopRec(){
